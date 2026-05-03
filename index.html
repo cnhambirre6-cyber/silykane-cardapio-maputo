@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
+  <meta name="description" content="Plano de refeições semanal com sabores autênticos de Moçambique"/>
+  <meta name="mobile-web-app-capable" content="yes"/>
+  <meta name="apple-mobile-web-app-capable" content="yes"/>
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+  <meta name="apple-mobile-web-app-title" content="Cardápio"/>
+  <meta name="theme-color" content="#ff8c00"/>
+
+  <!-- PWA Manifest -->
+  <link rel="manifest" href="manifest.json"/>
+
+  <!-- Apple touch icon (iOS install) -->
+  <link rel="apple-touch-icon" href="icon-192.png"/>
+
+  <!-- Favicon emoji -->
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🍽</text></svg>"/>
+
+  <title>Cardápio Semanal · Silyka Vision™</title>
+
+  <style>
+    *{margin:0;padding:0;box-sizing:border-box}
+    html,body,#root{height:100%;background:#0d0400}
+    body{-webkit-font-smoothing:antialiased;overscroll-behavior:none}
+    /* Safe area para iPhones com notch */
+    #root{padding-top:env(safe-area-inset-top)}
+    ::-webkit-scrollbar{width:3px;height:3px}
+    ::-webkit-scrollbar-thumb{background:#3a1500;border-radius:3px}
+    @keyframes spin{to{transform:rotate(360deg)}}
+    @keyframes fadeIn{from{opacity:0;transform:translateY(-5px)}to{opacity:1;transform:translateY(0)}}
+    @keyframes slideUp{from{transform:translateY(100%)}to{transform:translateY(0)}}
+    input::placeholder,textarea::placeholder{color:#6a4020}
+    select option{background:#1a0800;color:#f5e6c8}
+    button:not(:disabled):hover{opacity:.82}
+
+    /* Banner de instalação */
+    #install-banner{
+      display:none;position:fixed;bottom:80px;left:50%;transform:translateX(-50%);
+      z-index:999;background:linear-gradient(135deg,#1a0800,#2a1000);
+      border:1px solid rgba(255,140,0,0.4);border-radius:16px;
+      padding:12px 18px;box-shadow:0 8px 32px rgba(0,0,0,0.5);
+      color:#f5e6c8;font-family:sans-serif;font-size:12px;
+      display:flex;align-items:center;gap:12px;max-width:320px;width:90%;
+      animation:slideUp .3s ease;
+    }
+    #install-banner button{
+      padding:7px 14px;border-radius:20px;border:none;cursor:pointer;
+      font-size:11px;font-weight:800;font-family:sans-serif;
+      background:linear-gradient(135deg,#ff8c00,#c84000);color:#fff;
+      flex-shrink:0;
+    }
+    #install-banner .close-btn{
+      background:none;color:#a07050;padding:4px 8px;border:1px solid rgba(255,140,0,0.2);
+    }
+
+    /* Offline indicator */
+    #offline-bar{
+      display:none;position:fixed;top:0;left:0;right:0;z-index:998;
+      background:rgba(180,60,0,0.95);color:#fff;text-align:center;
+      font-family:sans-serif;font-size:11px;padding:6px;letter-spacing:.5px;
+    }
+  </style>
+</head>
+<body>
+  <div id="offline-bar">📵 Sem ligação · A usar dados guardados</div>
+  <div id="root"></div>
+
+  <!-- React + ReactDOM via CDN (cached offline pelo SW) -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <script type="text/babel">
+const { useState, useCallback, useEffect, useRef } = React;
+
+// ─── DATA ACTUAL ─────────────────────────────────────────────────────────────
+// Usa a data real do sistema — roda automaticamente
+const TODAY = new Date();
+
+const MESES_PT=["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
+const DIAS_SEMANA_PT=["Domingo","Segunda","Terça","Quarta","Quinta","Sexta","Sábado"];
+const DIAS_ABR=["Seg","Ter","Qua","Qui","Sex","Sáb","Dom"];
+
+function getMondayOf(d){const x=new Date(d);const day=x.getDay();x.setDate(x.getDate()+(day===0?-6:1-day));x.setHours(0,0,0,0);return x;}
+function getWeekDays(m){return Array.from({length:7},(_,i)=>{const d=new Date(m);d.setDate(d.getDate()+i);return d;});}
+function isSameDay(a,b){return a.getFullYear()===b.getFullYear()&&a.getMonth()===b.getMonth()&&a.getDate()===b.getDate();}
+function formatWeekRange(days){const s=days[0],e=days[6];return s.getMonth()===e.getMonth()?`${s.getDate()} – ${e.getDate()} ${MESES_PT[s.getMonth()]} ${s.getFullYear()}`:`${s.getDate()} ${MESES_PT[s.getMonth()].slice(0,3)} – ${e.getDate()} ${MESES_PT[e.getMonth()].slice(0,3)} ${e.getFullYear()}`;}
+function isoWeekNumber(date){const d=new Date(date);d.setHours(0,0,0,0);d.setDate(d.getDate()+4-(d.getDay()||7));const y=new Date(d.getFullYear(),0,1);return Math.ceil((((d-y)/86400000)+1)/7);}
+
+// ─── CARDÁPIO PADRÃO ──────────────────────────────────────────────────────────
+const SEMANA_PADRAO=[
+  {tipo:"semana",matabicho:{nome:"Mingau de Milho com Pão e Chá",desc:"Mingau cremoso de farinha de milho com leite, pão fresco com manteiga e chá preto adoçado.",ingredientes:["Farinha de milho 300g","Leite 500ml","Açúcar 3 col.","Pão 4 unid.","Manteiga","Chá preto"],tempo:"20 min",emoji:"🌽",tag:"Tradicional"},jantar:{nome:"Carril de Couve com Amendoim",desc:"Couve tenra cozida em molho espesso de amendoim moído com tomate e alho. Servido com xima.",acompanhamento:"Xima",ingredientes:["Couve 500g","Amendoim moído 200g","Tomate 3","Cebola 2","Alho 4 dentes","Piri-piri","Sal","Fuba de milho 600g"],tempo:"45 min",emoji:"🥬",tag:"Carril de Verdura"}},
+  {tipo:"semana",matabicho:{nome:"Ovos Mexidos com Tomate e Café",desc:"Ovos mexidos macios com tomate fresco e cebola, pão torrado e café com leite.",ingredientes:["Ovos 6 unid.","Tomate 2","Cebola 1","Pão 4 unid.","Café moído","Leite 300ml","Sal"],tempo:"15 min",emoji:"🍳",tag:"Rápido"},jantar:{nome:"Carril de Nhangana com Amendoim",desc:"Nhangana fresca em molho rico de amendoim e especiarias. Servido com arroz.",acompanhamento:"Arroz",ingredientes:["Nhangana 3 molhos","Amendoim moído 200g","Tomate 3","Cebola 2","Alho 4","Caril em pó 1 col.","Sal","Arroz 500g"],tempo:"40 min",emoji:"🌿",tag:"Carril de Verdura"}},
+  {tipo:"semana",matabicho:{nome:"Batata Cozida com Ovo e Chá Verde",desc:"Batata branca cozida com ovo duro, azeite e sal. Chá verde com mel.",ingredientes:["Batata 400g","Ovos 4 unid.","Azeite","Chá verde","Mel","Sal"],tempo:"20 min",emoji:"🥔",tag:"Substancial"},jantar:{nome:"Cacana com Côco e Amendoim",desc:"Cacana tenra cozida em leite de côco espesso e amendoim moído. Servido com xima.",acompanhamento:"Xima",ingredientes:["Cacana 3 molhos","Leite de côco 400ml","Amendoim moído 150g","Cebola 2","Alho 3","Tomate 2","Sal","Fuba de milho 600g"],tempo:"50 min",emoji:"🥥",tag:"Cacana com Côco"}},
+  {tipo:"semana",matabicho:{nome:"Pão com Margarina e Sumo de Laranja",desc:"Pão fresco com margarina e doce de fruta, sumo de laranja natural.",ingredientes:["Pão 4 unid.","Margarina","Doce de fruta","Laranjas 6"],tempo:"5 min",emoji:"🍊",tag:"Leve"},jantar:{nome:"Carril de Folha de Abóbora com Amendoim",desc:"Folhas de abóbora jovens em molho de amendoim com piri-piri leve. Servido com arroz.",acompanhamento:"Arroz",ingredientes:["Folha de abóbora 300g","Amendoim moído 200g","Tomate 3","Cebola 2","Alho 4","Piri-piri","Sal","Arroz 500g"],tempo:"40 min",emoji:"🎃",tag:"Carril de Verdura"}},
+  {tipo:"peixe",matabicho:{nome:"Ovos Cozidos com Pão e Café",desc:"Ovos cozidos duros com pão e manteiga, café preto bem quente.",ingredientes:["Ovos 6 unid.","Pão 4 unid.","Manteiga","Café moído","Açúcar"],tempo:"12 min",emoji:"🥚",tag:"Rápido"},jantar:{nome:"Camarão Grelhado com Arroz Refogado",desc:"Camarão tigre marinado em alho, limão e piri-piri, grelhado até dourar. Arroz refogado e salada fresca.",acompanhamento:"Arroz Refogado",ingredientes:["Camarão tigre 600g","Alho 6","Limão 2","Piri-piri","Azeite","Arroz 400g","Cebola 2","Tomate 3","Alface","Pepino"],tempo:"40 min",emoji:"🦐",tag:"Frutos do Mar"}},
+  {tipo:"fds",matabicho:{nome:"Fofos de Batata-Doce Fritos com Chá",desc:"Fofos caseiros fritos de batata-doce com canela e açúcar — manhã especial.",ingredientes:["Batata-doce 500g","Farinha 200g","Ovos 2","Canela","Açúcar","Óleo de fritar","Chá preto"],tempo:"35 min",emoji:"🧇",tag:"Fim de Semana"},jantar:{nome:"Peixe Frito com Salada e Xima",desc:"Peixe inteiro frito crocante, marinado em alho e limão. Salada colorida e xima.",acompanhamento:"Xima",ingredientes:["Peixe fresco 2 unid.","Alho 6","Limão 2","Sal grosso","Óleo de fritar","Fuba de milho 600g","Tomate 3","Alface","Pepino","Cebola roxa"],tempo:"55 min",emoji:"🐠",tag:"Frito"}},
+  {tipo:"fds",matabicho:{nome:"Mingau de Arroz com Fruta da Época",desc:"Mingau suave de arroz com leite e canela, banana madura e papaia fresca.",ingredientes:["Arroz 200g","Leite 600ml","Canela","Açúcar","Bananas 4","Papaia ½"],tempo:"30 min",emoji:"🍚",tag:"Reconfortante"},jantar:{nome:"Frango Assado com Massa e Salada",desc:"Frango marinado com alho, limão e páprica, assado até dourar. Massa esparguete e salada verde.",acompanhamento:"Massa",ingredientes:["Frango 1,2kg","Alho 6","Limão 2","Piri-piri","Páprica","Azeite","Esparguete 400g","Tomate 4","Cebola 2","Alface","Tomate cereja"],tempo:"90 min",emoji:"🍗",tag:"Assado"}},
+];
+
+const PROMPT_SISTEMA=`Você é um especialista em gastronomia moçambicana de Maputo. Crie um cardápio semanal.
+REGRAS: 1)Seg–Qui(tipo:"semana"):jantar=carril de verdura(couve,nhangana,cacana,folha de abóbora,matapa,quiabo,beringela) com amendoim e/ou côco. Cacana SEMPRE usa côco E amendoim. 2)NUNCA juntar Xima e Arroz. acompanhamento=UM só:"Xima"OU"Arroz"OU"Arroz Refogado"OU"Massa". 3)Sex(tipo:"peixe"):frutos do mar ou peixe variado. 4)Sáb-Dom(tipo:"fds"):frito ou assado+salada. 5)Matabicho:simples,variar. Retornar APENAS JSON válido.
+Formato(7 el.,0=Seg…6=Dom):{"semana":[{"tipo":"semana","matabicho":{"nome":"...","desc":"...","ingredientes":["..."],"tempo":"X min","emoji":"🌽","tag":"Tradicional"},"jantar":{"nome":"...","desc":"...","acompanhamento":"Xima","ingredientes":["..."],"tempo":"X min","emoji":"🥬","tag":"Carril de Verdura"}}]}`;
+
+const TAG_CORES={"Tradicional":{bg:"#FFF3E0",tx:"#E65100",bd:"#FFB74D"},"Carril de Verdura":{bg:"#E8F5E9",tx:"#1B5E20",bd:"#66BB6A"},"Cacana com Côco":{bg:"#E0F2F1",tx:"#004D40",bd:"#4DB6AC"},"Rápido":{bg:"#E3F2FD",tx:"#0D47A1",bd:"#42A5F5"},"Frutos do Mar":{bg:"#E0F7FA",tx:"#006064",bd:"#26C6DA"},"Substancial":{bg:"#FFF8E1",tx:"#F57F17",bd:"#FFD54F"},"Assado":{bg:"#FCE4EC",tx:"#880E4F",bd:"#F48FB1"},"Leve":{bg:"#F3E5F5",tx:"#4A148C",bd:"#CE93D8"},"Fim de Semana":{bg:"#FFF9C4",tx:"#E65100",bd:"#FFF176"},"Frito":{bg:"#FBE9E7",tx:"#BF360C",bd:"#FF8A65"},"Reconfortante":{bg:"#EDE7F6",tx:"#6A1B9A",bd:"#BA68C8"},"Personalizado":{bg:"#FFF0F5",tx:"#880E4F",bd:"#F06292"}};
+const ALL_TAGS=["Carril de Verdura","Cacana com Côco","Frutos do Mar","Frito","Assado","Tradicional","Rápido","Substancial","Leve","Fim de Semana","Reconfortante","Personalizado"];
+const ACOMP_ICON={"Xima":"🫓","Arroz":"🍚","Arroz Refogado":"🍛","Massa":"🍝"};
+const ACOMPS=["Xima","Arroz","Arroz Refogado","Massa","Nenhum"];
+const TIPO_META={semana:{label:"Carril de Verdura",cor:"#4CAF50",bg:"rgba(76,175,80,0.1)"},peixe:{label:"Peixe & Frutos do Mar",cor:"#03A9F4",bg:"rgba(3,169,244,0.1)"},fds:{label:"Frito / Assado",cor:"#FF9800",bg:"rgba(255,152,0,0.1)"}};
+const EMOJIS=["🥬","🌿","🥥","🎃","🐟","🦐","🦞","🦑","🍗","🥩","🐠","🍳","🥔","🌽","🍚","🧇","🍞","🍊","🥚","🍛","🍝","🍲","🥗","🫓","🐡","🦀"];
+
+function TagChip({tag}){const c=TAG_CORES[tag]||{bg:"#eee",tx:"#333",bd:"#ccc"};return <span style={{padding:"3px 10px",borderRadius:20,fontSize:10,fontWeight:700,background:c.bg,color:c.tx,border:`1px solid ${c.bd}`,fontFamily:"sans-serif"}}>{tag}</span>;}
+function AcompChip({v}){if(!v)return null;return <span style={{padding:"3px 10px",borderRadius:20,fontSize:10,fontWeight:700,background:"rgba(255,200,0,0.13)",color:"#b8860b",border:"1px solid rgba(255,200,0,0.28)",fontFamily:"sans-serif"}}>{ACOMP_ICON[v]||"🍽"} {v}</span>;}
+function Spinner({msg="A gerar cardápio…"}){return(<div style={{textAlign:"center",padding:"56px 20px"}}><div style={{width:52,height:52,borderRadius:"50%",margin:"0 auto 18px",border:"3px solid rgba(255,140,0,0.12)",borderTop:"3px solid #ff8c00",animation:"spin .85s linear infinite"}}/><div style={{color:"#c9915a",fontSize:14,fontFamily:"sans-serif",letterSpacing:.8}}>{msg}</div><div style={{color:"#6a3510",fontSize:11,fontFamily:"sans-serif",marginTop:5}}>IA a criar receitas autênticas de Maputo…</div></div>);}
+
+function EditModal({prato,refeicao,diaNome,onSave,onClose}){
+  const isNew=!prato?.nome;
+  const[form,setForm]=useState({nome:prato?.nome||"",desc:prato?.desc||"",tempo:prato?.tempo||"30 min",emoji:prato?.emoji||"🍽",tag:prato?.tag||"Personalizado",acompanhamento:prato?.acompanhamento||(refeicao==="jantar"?"Xima":""),ingredientesStr:(prato?.ingredientes||[]).join("\n")});
+  const set=(k,v)=>setForm(f=>({...f,[k]:v}));
+  const valid=form.nome.trim().length>2;
+  const save=()=>{if(!valid)return;onSave({nome:form.nome.trim(),desc:form.desc.trim(),tempo:form.tempo.trim(),emoji:form.emoji,tag:form.tag,acompanhamento:form.acompanhamento==="Nenhum"?undefined:form.acompanhamento||undefined,ingredientes:form.ingredientesStr.split("\n").map(s=>s.trim()).filter(Boolean)});};
+  return(
+    <div style={{position:"fixed",inset:0,zIndex:1000,display:"flex",alignItems:"flex-end",justifyContent:"center"}} onClick={e=>{if(e.target===e.currentTarget)onClose();}}>
+      <div style={{position:"absolute",inset:0,background:"rgba(0,0,0,0.72)",backdropFilter:"blur(4px)"}}/>
+      <div style={{position:"relative",zIndex:1,width:"100%",maxWidth:560,background:"linear-gradient(160deg,#1a0800,#2a1000)",borderRadius:"24px 24px 0 0",border:"1px solid rgba(255,140,0,0.25)",borderBottom:"none",boxShadow:"0 -12px 48px rgba(0,0,0,0.6)",maxHeight:"92vh",overflowY:"auto",animation:"slideUp .28s ease"}}>
+        <div style={{display:"flex",justifyContent:"center",padding:"14px 0 4px"}}><div style={{width:36,height:4,borderRadius:2,background:"rgba(255,140,0,0.3)"}}/></div>
+        <div style={{padding:"0 20px 36px"}}>
+          <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:20}}>
+            <div><div style={{fontSize:10,letterSpacing:3,color:"#a07050",textTransform:"uppercase",fontFamily:"sans-serif",marginBottom:3}}>{diaNome} · {refeicao==="matabicho"?"🌅 Matabicho":"🌙 Jantar"}</div><h2 style={{margin:0,fontSize:18,fontWeight:800,color:"#ffd700"}}>{isNew?"Adicionar Prato":"Editar Prato"}</h2></div>
+            <button onClick={onClose} style={{width:34,height:34,borderRadius:"50%",border:"1px solid rgba(255,140,0,0.25)",background:"rgba(255,100,0,0.08)",color:"#c9915a",fontSize:18,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center"}}>×</button>
+          </div>
+          <div style={{marginBottom:16}}><label style={{fontSize:10,letterSpacing:2,color:"#9a6840",textTransform:"uppercase",fontFamily:"sans-serif",display:"block",marginBottom:7}}>Emoji</label><div style={{display:"flex",flexWrap:"wrap",gap:6}}>{EMOJIS.map(e=>(<button key={e} onClick={()=>set("emoji",e)} style={{width:38,height:38,borderRadius:10,fontSize:20,cursor:"pointer",border:form.emoji===e?"2px solid #ff8c00":"2px solid rgba(255,140,0,0.12)",background:form.emoji===e?"rgba(255,140,0,0.2)":"rgba(255,100,0,0.05)"}}>{e}</button>))}</div></div>
+          <div style={{marginBottom:14}}><label style={{fontSize:10,letterSpacing:2,color:"#9a6840",textTransform:"uppercase",fontFamily:"sans-serif",display:"block",marginBottom:6}}>Nome *</label><input style={{width:"100%",background:"rgba(255,255,255,0.05)",border:"1px solid rgba(255,140,0,0.25)",borderRadius:10,color:"#f5e6c8",fontFamily:"sans-serif",fontSize:13,padding:"9px 12px",outline:"none"}} placeholder="ex: Carril de Quiabo com Amendoim" value={form.nome} onChange={e=>set("nome",e.target.value)}/></div>
+          <div style={{marginBottom:14}}><label style={{fontSize:10,letterSpacing:2,color:"#9a6840",textTransform:"uppercase",fontFamily:"sans-serif",display:"block",marginBottom:6}}>Descrição</label><textarea style={{width:"100%",background:"rgba(255,255,255,0.05)",border:"1px solid rgba(255,140,0,0.25)",borderRadius:10,color:"#f5e6c8",fontFamily:"sans-serif",fontSize:13,padding:"9px 12px",outline:"none",resize:"vertical",minHeight:72}} placeholder="Como é preparado…" value={form.desc} onChange={e=>set("desc",e.target.value)}/></div>
+          <div style={{display:"flex",gap:10,marginBottom:14}}>
+            <div style={{flex:2}}><label style={{fontSize:10,letterSpacing:2,color:"#9a6840",textTransform:"uppercase",fontFamily:"sans-serif",display:"block",marginBottom:6}}>Categoria</label><select value={form.tag} onChange={e=>set("tag",e.target.value)} style={{width:"100%",background:"#1a0800",border:"1px solid rgba(255,140,0,0.25)",borderRadius:10,color:"#f5e6c8",fontFamily:"sans-serif",fontSize:12,padding:"9px 10px",outline:"none"}}>{ALL_TAGS.map(t=><option key={t} value={t}>{t}</option>)}</select></div>
+            <div style={{flex:1}}><label style={{fontSize:10,letterSpacing:2,color:"#9a6840",textTransform:"uppercase",fontFamily:"sans-serif",display:"block",marginBottom:6}}>Tempo</label><input style={{width:"100%",background:"rgba(255,255,255,0.05)",border:"1px solid rgba(255,140,0,0.25)",borderRadius:10,color:"#f5e6c8",fontFamily:"sans-serif",fontSize:13,padding:"9px 12px",outline:"none"}} placeholder="30 min" value={form.tempo} onChange={e=>set("tempo",e.target.value)}/></div>
+          </div>
+          {refeicao==="jantar"&&(<div style={{marginBottom:14}}><label style={{fontSize:10,letterSpacing:2,color:"#9a6840",textTransform:"uppercase",fontFamily:"sans-serif",display:"block",marginBottom:7}}>Acompanhamento</label><div style={{display:"flex",gap:7,flexWrap:"wrap"}}>{ACOMPS.map(a=>(<button key={a} onClick={()=>set("acompanhamento",a)} style={{padding:"6px 14px",borderRadius:20,fontSize:11,fontWeight:700,cursor:"pointer",fontFamily:"sans-serif",border:form.acompanhamento===a?"2px solid #ffd700":"2px solid rgba(255,200,0,0.2)",background:form.acompanhamento===a?"rgba(255,215,0,0.15)":"rgba(255,200,0,0.05)",color:form.acompanhamento===a?"#ffd700":"#a08040"}}>{ACOMP_ICON[a]||""} {a}</button>))}</div></div>)}
+          <div style={{marginBottom:22}}><label style={{fontSize:10,letterSpacing:2,color:"#9a6840",textTransform:"uppercase",fontFamily:"sans-serif",display:"block",marginBottom:6}}>Ingredientes <span style={{color:"#6a4020",textTransform:"none",letterSpacing:0}}>(um por linha)</span></label><textarea style={{width:"100%",background:"rgba(255,255,255,0.05)",border:"1px solid rgba(255,140,0,0.25)",borderRadius:10,color:"#f5e6c8",fontFamily:"sans-serif",fontSize:13,padding:"9px 12px",outline:"none",resize:"vertical",minHeight:100}} placeholder={"Couve 500g\nAmendoim moído 200g\nTomate 3"} value={form.ingredientesStr} onChange={e=>set("ingredientesStr",e.target.value)}/></div>
+          <div style={{display:"flex",gap:10}}>
+            <button onClick={onClose} style={{flex:1,padding:"13px",borderRadius:14,border:"2px solid rgba(255,140,0,0.2)",background:"transparent",color:"#a07050",fontSize:13,fontWeight:700,cursor:"pointer",fontFamily:"sans-serif"}}>Cancelar</button>
+            <button onClick={save} disabled={!valid} style={{flex:2,padding:"13px",borderRadius:14,border:"none",background:valid?"linear-gradient(135deg,#ff8c00,#c84000)":"rgba(255,100,0,0.1)",color:valid?"#fff":"#5a3010",fontSize:13,fontWeight:800,cursor:valid?"pointer":"not-allowed",fontFamily:"sans-serif",boxShadow:valid?"0 4px 16px rgba(255,100,0,0.35)":"none"}}>{isNew?"✓ Adicionar Prato":"✓ Guardar"}</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function RefeicaoCard({r,label,aberto,onToggle,onEdit}){
+  if(!r)return null;
+  return(
+    <div style={{marginBottom:14,borderRadius:20,border:`1px solid ${aberto?"#ff8c00":r._custom?"rgba(240,98,146,0.35)":"rgba(255,140,0,0.18)"}`,background:aberto?"linear-gradient(145deg,rgba(55,18,0,0.96),rgba(38,12,0,0.98))":"rgba(255,100,0,0.035)",overflow:"hidden",transition:"all .3s",boxShadow:aberto?"0 8px 30px rgba(255,100,0,0.18)":"none"}}>
+      <div style={{display:"flex",alignItems:"stretch"}}>
+        <button onClick={onToggle} style={{flex:1,background:"none",border:"none",cursor:"pointer",padding:"15px 0 15px 17px",textAlign:"left",display:"flex",alignItems:"center",gap:11}}>
+          <div style={{width:52,height:52,borderRadius:15,background:"linear-gradient(145deg,rgba(255,140,0,0.16),rgba(255,60,0,0.08))",display:"flex",alignItems:"center",justifyContent:"center",fontSize:25,flexShrink:0,border:"1px solid rgba(255,140,0,0.15)"}}>{r.emoji}</div>
+          <div style={{flex:1,minWidth:0}}>
+            <div style={{fontSize:9,color:"#9a6840",letterSpacing:3,textTransform:"uppercase",marginBottom:3,fontFamily:"sans-serif"}}>{label}</div>
+            <div style={{fontSize:"clamp(13px,3.4vw,16px)",fontWeight:700,color:"#f5e6c8",lineHeight:1.3}}>{r.nome}</div>
+            <div style={{display:"flex",gap:5,alignItems:"center",marginTop:5,flexWrap:"wrap"}}><TagChip tag={r.tag}/><AcompChip v={r.acompanhamento}/><span style={{fontSize:10,color:"#7a4e28",fontFamily:"sans-serif"}}>⏱ {r.tempo}</span></div>
+          </div>
+          <div style={{color:"#ff8c00",fontSize:17,transform:aberto?"rotate(180deg)":"rotate(0deg)",transition:"transform .3s",paddingRight:8}}>⌄</div>
+        </button>
+        <button onClick={onEdit} style={{width:46,flexShrink:0,background:"rgba(255,140,0,0.07)",border:"none",borderLeft:"1px solid rgba(255,140,0,0.12)",cursor:"pointer",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:3}}>
+          <span style={{fontSize:16}}>✏️</span><span style={{fontSize:8,fontFamily:"sans-serif",color:"#8a6030"}}>EDITAR</span>
+        </button>
+      </div>
+      {aberto&&(
+        <div style={{padding:"0 17px 17px",animation:"fadeIn .22s ease"}}>
+          <div style={{fontSize:13,color:"#c9a070",lineHeight:1.75,borderTop:"1px solid rgba(255,140,0,0.1)",paddingTop:13,marginBottom:13,fontFamily:"sans-serif"}}>{r.desc}</div>
+          {r.ingredientes?.length>0&&<><div style={{fontSize:9,letterSpacing:3,color:"#7a4e28",textTransform:"uppercase",marginBottom:8,fontFamily:"sans-serif"}}>Ingredientes</div><div style={{display:"flex",flexWrap:"wrap",gap:5}}>{r.ingredientes.map((ing,i)=>(<span key={i} style={{padding:"4px 11px",borderRadius:20,fontSize:11,background:"rgba(255,140,0,0.09)",color:"#d4a060",border:"1px solid rgba(255,140,0,0.13)",fontFamily:"sans-serif"}}>{ing}</span>))}</div></>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ListaCompras({semana}){
+  const grupos=[{cat:"🐟 Proteínas & Frutos do Mar",keys:["peixe","camarão","lulas","lagosta","frango","carne","ovos","caranguejo","garoupa","carapau"]},{cat:"🥜 Base dos Carrís",keys:["amendoim","côco","fuba","arroz","massa","esparguete"]},{cat:"🌿 Verduras Tradicionais",keys:["couve","nhangana","cacana","folha","matapa","quiabo","beringela"]},{cat:"🧅 Aromáticos & Temperos",keys:["cebola","alho","tomate","piri-piri","limão","caril","louro","coentros","sal","pimenta","páprica","azeite","óleo","vinagre"]},{cat:"🥔 Legumes & Tubérculos",keys:["batata","abóbora","cenoura","pepino","alface","cebola roxa"]},{cat:"🥛 Padaria & Laticínios",keys:["pão","manteiga","margarina","leite","doce","farinha"]},{cat:"☕ Bebidas & Outros",keys:["chá","café","açúcar","mel","canela","banana","papaia","laranja"]}];
+  const todos={};
+  semana.forEach(d=>{if(!d)return;[...(d.matabicho?.ingredientes||[]),...(d.jantar?.ingredientes||[])].forEach(ing=>{const b=ing.toLowerCase().split(/[\d(]/)[0].trim().replace(/,$/,"");if(b.length>2)todos[b]=(todos[b]||0)+1;});});
+  return(
+    <div style={{padding:"20px 16px 40px",maxWidth:600,margin:"0 auto"}}>
+      <div style={{textAlign:"center",marginBottom:22}}><div style={{fontSize:10,letterSpacing:4,color:"#a07050",textTransform:"uppercase",marginBottom:7,fontFamily:"sans-serif"}}>Semana completa</div><h2 style={{fontSize:22,fontWeight:800,color:"#ffd700",margin:0}}>Lista de Compras 🛒</h2></div>
+      {grupos.map((g,gi)=>{const items=Object.keys(todos).filter(k=>g.keys.some(key=>k.includes(key)));if(!items.length)return null;return(<div key={gi} style={{marginBottom:12,borderRadius:16,border:"1px solid rgba(255,140,0,0.13)",background:"rgba(255,100,0,0.035)",overflow:"hidden"}}><div style={{padding:"11px 17px",fontSize:13,fontWeight:800,background:"rgba(255,140,0,0.07)",color:"#ffd700",fontFamily:"sans-serif"}}>{g.cat}</div><div style={{padding:"11px 17px"}}>{items.map((item,ii)=>(<div key={ii} style={{display:"flex",alignItems:"center",gap:9,padding:"5px 0",borderBottom:ii<items.length-1?"1px solid rgba(255,140,0,0.06)":"none"}}><div style={{width:5,height:5,borderRadius:"50%",background:"#ff8c00",flexShrink:0}}/><span style={{fontSize:13,color:"#d4a060",fontFamily:"sans-serif",textTransform:"capitalize"}}>{item}</span></div>))}</div></div>);})}
+      <div style={{marginTop:14,padding:"13px 17px",borderRadius:13,background:"rgba(255,215,0,0.07)",border:"1px solid rgba(255,215,0,0.18)",fontSize:12,color:"#9a7030",textAlign:"center",fontFamily:"sans-serif",lineHeight:1.75}}>💡 Compre verduras frescas 2× por semana — Segunda e Quinta — no mercado do bairro.</div>
+    </div>
+  );
+}
+
+function App(){
+  const currentMonday=getMondayOf(TODAY);
+  const[weekOffset,setWeekOffset]=useState(0);
+  const[diaIdx,setDiaIdx]=useState(()=>{const d=TODAY.getDay();return d===0?6:d-1;});
+  const[aberto,setAberto]=useState(null);
+  const[aba,setAba]=useState("cardapio");
+  const[gerando,setGerando]=useState(false);
+  const[erro,setErro]=useState(null);
+  const[editState,setEditState]=useState(null);
+  const[,forceUpdate]=useState(0);
+  const[isOnline,setIsOnline]=useState(navigator.onLine);
+  const cacheRef=useRef({0:SEMANA_PADRAO});
+  const overridesRef=useRef({});
+
+  // Detecta estado de rede
+  useEffect(()=>{
+    const on=()=>{setIsOnline(true);document.getElementById("offline-bar").style.display="none";};
+    const off=()=>{setIsOnline(false);document.getElementById("offline-bar").style.display="block";};
+    window.addEventListener("online",on);
+    window.addEventListener("offline",off);
+    if(!navigator.onLine)off();
+    return()=>{window.removeEventListener("online",on);window.removeEventListener("offline",off);};
+  },[]);
+
+  const monday=new Date(currentMonday);monday.setDate(monday.getDate()+weekOffset*7);
+  const weekDays=getWeekDays(monday);
+  const weekNum=isoWeekNumber(monday);
+  const baseSemana=cacheRef.current[weekOffset]||SEMANA_PADRAO;
+  const semana=baseSemana.map((dia,i)=>{const m=overridesRef.current[`${weekOffset}_${i}_matabicho`];const j=overridesRef.current[`${weekOffset}_${i}_jantar`];if(!m&&!j)return dia;return{...dia,matabicho:m||dia.matabicho,jantar:j||dia.jantar};});
+
+  useEffect(()=>{if(!cacheRef.current[weekOffset]&&!gerando)gerarSemana(weekOffset);},[weekOffset]);
+
+  const gerarSemana=useCallback(async(offset)=>{
+    if(!navigator.onLine){setErro("Sem ligação. A usar cardápio guardado.");return;}
+    setGerando(true);setErro(null);setAberto(null);
+    try{
+      const resp=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:"claude-sonnet-4-20250514",max_tokens:3000,system:PROMPT_SISTEMA,messages:[{role:"user",content:`Semana ISO ${weekNum+offset} de ${weekDays[0].getFullYear()}. Receitas variadas. Cacana sempre com côco E amendoim. Nunca xima e arroz juntos.`}]})});
+      const data=await resp.json();
+      let txt=data.content?.find(b=>b.type==="text")?.text||"";
+      txt=txt.replace(/```json|```/g,"").trim();
+      const m=txt.match(/\{[\s\S]*\}/);
+      if(!m)throw new Error("JSON não encontrado");
+      const p=JSON.parse(m[0]);
+      if(!p.semana||p.semana.length<7)throw new Error("Estrutura inválida");
+      cacheRef.current={...cacheRef.current,[offset]:p.semana};
+      setGerando(false);
+    }catch(e){cacheRef.current={...cacheRef.current,[offset]:SEMANA_PADRAO};setErro("Não foi possível gerar. A usar cardápio padrão.");setGerando(false);}
+  },[weekNum,weekDays]);
+
+  const regenerar=()=>{delete cacheRef.current[weekOffset];gerarSemana(weekOffset);};
+  const mudarSemana=(d)=>{setWeekOffset(o=>o+d);setDiaIdx(0);setAberto(null);};
+  const handleSavePrato=(novoPrato)=>{const key=`${weekOffset}_${diaIdx}_${editState.refeicao}`;overridesRef.current={...overridesRef.current,[key]:{...novoPrato,_custom:true}};setEditState(null);setAberto(null);forceUpdate(n=>n+1);};
+
+  const diaData=weekDays[diaIdx];
+  const diaCardapio=semana[diaIdx];
+  const tm=TIPO_META[diaCardapio?.tipo]||TIPO_META.semana;
+  const isCurrentWeek=weekOffset===0;
+  const diaNomePT=DIAS_SEMANA_PT[diaData?.getDay()]||"";
+
+  return(
+    <div style={{minHeight:"100vh",background:"linear-gradient(155deg,#0d0400 0%,#1b0800 45%,#0d0400 100%)",fontFamily:"Georgia,'Times New Roman',serif",color:"#f5e6c8",position:"relative",overflow:"hidden"}}>
+      <div style={{position:"fixed",inset:0,pointerEvents:"none"}}>
+        <div style={{position:"absolute",top:"-8%",right:"-4%",width:280,height:280,borderRadius:"50%",background:"radial-gradient(circle,rgba(255,130,0,0.055) 0%,transparent 70%)"}}/>
+        <div style={{position:"absolute",bottom:"8%",left:"-6%",width:220,height:220,borderRadius:"50%",background:"radial-gradient(circle,rgba(255,50,0,0.035) 0%,transparent 70%)"}}/>
+      </div>
+      <header style={{padding:"20px 18px 0",textAlign:"center"}}>
+        <div style={{fontSize:9,letterSpacing:6,color:"#c9915a",textTransform:"uppercase",marginBottom:4,fontFamily:"sans-serif"}}>Silyka Vision™ · Maputo 🇲🇿</div>
+        <h1 style={{fontSize:"clamp(22px,7vw,42px)",fontWeight:900,margin:0,lineHeight:1.1,background:"linear-gradient(135deg,#ffd700,#ff8c00,#ff4500)",WebkitBackgroundClip:"text",WebkitTextFillColor:"transparent"}}>Cardápio Semanal</h1>
+        <p style={{color:"#755028",fontSize:11,margin:"3px 0 0",fontFamily:"sans-serif"}}>Sabores de Moçambique</p>
+        <div style={{display:"flex",alignItems:"center",justifyContent:"center",gap:10,marginTop:15,padding:"0 8px"}}>
+          <button onClick={()=>mudarSemana(-1)} style={{width:36,height:36,borderRadius:"50%",border:"2px solid rgba(255,140,0,0.22)",background:"rgba(255,100,0,0.07)",color:"#c9915a",fontSize:18,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>‹</button>
+          <div style={{flex:1,maxWidth:260,textAlign:"center"}}>
+            <div style={{fontSize:"clamp(11px,2.8vw,13px)",fontWeight:800,color:"#ffd700",fontFamily:"sans-serif"}}>{isCurrentWeek&&<span style={{color:"#ff8c00",marginRight:5}}>●</span>}{formatWeekRange(weekDays)}</div>
+            <div style={{fontSize:10,color:"#7a5028",fontFamily:"sans-serif",marginTop:2}}>Semana {weekNum+weekOffset}{isCurrentWeek?" · Esta semana":weekOffset>0?` · +${weekOffset} sem.`:` · ${Math.abs(weekOffset)} sem. atrás`}</div>
+          </div>
+          <button onClick={()=>mudarSemana(+1)} style={{width:36,height:36,borderRadius:"50%",border:"2px solid rgba(255,140,0,0.22)",background:"rgba(255,100,0,0.07)",color:"#c9915a",fontSize:18,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>›</button>
+        </div>
+        <button onClick={regenerar} disabled={gerando||!isOnline} style={{marginTop:11,padding:"8px 18px",borderRadius:30,border:"2px solid rgba(255,200,0,0.3)",background:(gerando||!isOnline)?"rgba(255,200,0,0.04)":"linear-gradient(135deg,rgba(255,195,0,0.13),rgba(255,95,0,0.08))",color:(gerando||!isOnline)?"#6a4010":"#ffd700",fontSize:11,fontWeight:800,cursor:(gerando||!isOnline)?"not-allowed":"pointer",fontFamily:"sans-serif",letterSpacing:.7}}>
+          {gerando?"⏳ A gerar…":!isOnline?"📵 Sem ligação":"✨ Regenerar Semana (IA)"}
+        </button>
+        {erro&&<div style={{color:"#ff9966",fontSize:11,marginTop:6,fontFamily:"sans-serif"}}>{erro}</div>}
+        <div style={{display:"flex",justifyContent:"center",gap:7,marginTop:13}}>
+          {[["cardapio","📅 Cardápio"],["lista","🛒 Compras"]].map(([id,label])=>(<button key={id} onClick={()=>setAba(id)} style={{padding:"6px 14px",borderRadius:30,border:aba===id?"2px solid #ff8c00":"2px solid rgba(255,140,0,0.18)",background:aba===id?"linear-gradient(135deg,#ff8c00,#e05500)":"rgba(255,130,0,0.055)",color:aba===id?"#fff":"#c9915a",fontSize:11,fontWeight:700,cursor:"pointer",fontFamily:"sans-serif"}}>{label}</button>))}
+        </div>
+      </header>
+
+      {aba==="cardapio"&&(<>
+        <div style={{overflowX:"auto",padding:"13px 10px 0"}}>
+          <div style={{display:"flex",gap:5,minWidth:"max-content",margin:"0 auto",justifyContent:"center"}}>
+            {DIAS_ABR.map((abr,i)=>{
+              const date=weekDays[i];const isToday=isSameDay(date,TODAY);const t=semana[i]?.tipo||"semana";const cor=TIPO_META[t]?.cor||"#ff8c00";const active=diaIdx===i;
+              const hasCustom=Object.keys(overridesRef.current).some(k=>k.startsWith(`${weekOffset}_${i}_`));
+              return(<button key={i} onClick={()=>{setDiaIdx(i);setAberto(null);}} style={{padding:"8px 0",borderRadius:14,minWidth:46,width:46,border:active?`2px solid ${cor}`:isToday?`2px solid ${cor}66`:"2px solid rgba(255,140,0,0.1)",background:active?`linear-gradient(145deg,${cor}cc,${cor}88)`:isToday?"rgba(255,140,0,0.12)":TIPO_META[t]?.bg||"rgba(255,100,0,0.04)",color:active?"#fff":isToday?"#ffd700":"#9a7050",fontSize:9,fontWeight:800,cursor:"pointer",fontFamily:"sans-serif",letterSpacing:.5,transition:"all .22s",boxShadow:active?`0 3px 12px ${cor}44`:isToday?`0 0 8px ${cor}33`:"none",display:"flex",flexDirection:"column",alignItems:"center",gap:2,position:"relative"}}>
+                <span style={{fontSize:8,letterSpacing:1,textTransform:"uppercase"}}>{abr}</span>
+                <span style={{fontSize:13,fontWeight:900,lineHeight:1}}>{date.getDate()}</span>
+                {isToday&&<span style={{width:5,height:5,borderRadius:"50%",background:active?"#fff":"#ff8c00"}}/>}
+                {hasCustom&&!isToday&&<span style={{position:"absolute",top:4,right:5,width:5,height:5,borderRadius:"50%",background:"#f06292"}}/>}
+              </button>);
+            })}
+          </div>
+        </div>
+        {gerando?<Spinner/>:diaCardapio?(<>
+          <div style={{textAlign:"center",padding:"13px 16px 4px"}}>
+            <div style={{fontSize:"clamp(15px,4.5vw,23px)",fontWeight:700,color:"#ffd700"}}>{diaNomePT}{!["Sábado","Domingo"].includes(diaNomePT)?"-feira":""}{" "}<span style={{color:"#ff8c00"}}>{diaData.getDate()} {MESES_PT[diaData.getMonth()]}</span>{isSameDay(diaData,TODAY)&&<span style={{fontSize:10,background:"rgba(255,140,0,0.2)",color:"#ffa040",padding:"2px 8px",borderRadius:12,marginLeft:8,fontFamily:"sans-serif",verticalAlign:"middle"}}>Hoje</span>}</div>
+            <div style={{display:"inline-flex",alignItems:"center",gap:5,marginTop:5,padding:"3px 12px",borderRadius:20,fontSize:10,fontFamily:"sans-serif",background:tm.bg,color:tm.cor,border:`1px solid ${tm.cor}44`}}><span style={{fontWeight:800}}>●</span> {tm.label}</div>
+          </div>
+          <div style={{padding:"8px 14px 130px",maxWidth:600,margin:"0 auto"}}>
+            <RefeicaoCard r={diaCardapio.matabicho} label="🌅 Matabicho" aberto={aberto==="m"} onToggle={()=>setAberto(aberto==="m"?null:"m")} onEdit={()=>setEditState({refeicao:"matabicho"})}/>
+            <RefeicaoCard r={diaCardapio.jantar}    label="🌙 Jantar"    aberto={aberto==="j"} onToggle={()=>setAberto(aberto==="j"?null:"j")} onEdit={()=>setEditState({refeicao:"jantar"})}/>
+            <button onClick={()=>setEditState({refeicao:"jantar",novo:true})} style={{width:"100%",padding:"13px",borderRadius:16,marginTop:4,border:"2px dashed rgba(255,140,0,0.22)",background:"rgba(255,100,0,0.03)",color:"#a07040",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"sans-serif",display:"flex",alignItems:"center",justifyContent:"center",gap:8}}><span style={{fontSize:18,lineHeight:1}}>＋</span> Adicionar prato personalizado</button>
+          </div>
+        </>):null}
+        <div style={{position:"fixed",bottom:0,left:0,right:0,background:"linear-gradient(0deg,rgba(13,4,0,0.97) 60%,transparent)",padding:"11px 14px 18px"}}>
+          <div style={{textAlign:"center",fontSize:10,color:"#6a4018",fontFamily:"sans-serif",marginBottom:7}}>{MESES_PT[weekDays[0].getMonth()]} {weekDays[0].getDate()} – {MESES_PT[weekDays[6].getMonth()]} {weekDays[6].getDate()}, {weekDays[0].getFullYear()}</div>
+          <div style={{display:"flex",justifyContent:"center",gap:8,maxWidth:600,margin:"0 auto"}}>
+            <button onClick={()=>{setDiaIdx(Math.max(0,diaIdx-1));setAberto(null);}} disabled={diaIdx===0} style={{padding:"10px 18px",borderRadius:30,border:"2px solid rgba(255,140,0,0.22)",background:"rgba(255,100,0,0.065)",color:diaIdx===0?"#4a2508":"#ff8c00",fontSize:12,fontWeight:700,cursor:diaIdx===0?"not-allowed":"pointer",fontFamily:"sans-serif"}}>← Anterior</button>
+            {!isCurrentWeek&&<button onClick={()=>{setWeekOffset(0);setDiaIdx(TODAY.getDay()===0?6:TODAY.getDay()-1);setAberto(null);}} style={{padding:"10px 13px",borderRadius:30,border:"2px solid rgba(255,140,0,0.3)",background:"rgba(255,140,0,0.09)",color:"#ffa040",fontSize:11,fontWeight:700,cursor:"pointer",fontFamily:"sans-serif"}}>📅 Hoje</button>}
+            <button onClick={()=>{setDiaIdx(Math.min(6,diaIdx+1));setAberto(null);}} disabled={diaIdx===6} style={{padding:"10px 18px",borderRadius:30,border:"2px solid rgba(255,140,0,0.22)",background:diaIdx===6?"rgba(255,100,0,0.03)":"linear-gradient(135deg,#ff8c00,#c84000)",color:diaIdx===6?"#4a2508":"#fff",fontSize:12,fontWeight:700,cursor:diaIdx===6?"not-allowed":"pointer",fontFamily:"sans-serif",boxShadow:diaIdx===6?"none":"0 4px 13px rgba(255,100,0,0.32)"}}>Próximo →</button>
+          </div>
+        </div>
+      </>)}
+      {aba==="lista"&&(gerando?<Spinner msg="A actualizar lista…"/>:<ListaCompras semana={semana}/>)}
+      {editState&&<EditModal prato={editState.novo?null:diaCardapio?.[editState.refeicao]} refeicao={editState.refeicao} diaNome={`${diaNomePT} ${diaData.getDate()} ${MESES_PT[diaData.getMonth()]}`} onSave={handleSavePrato} onClose={()=>setEditState(null)}/>}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+  </script>
+
+  <!-- Service Worker registration -->
+  <script>
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("sw.js")
+          .then(reg => console.log("SW registado:", reg.scope))
+          .catch(err => console.warn("SW falhou:", err));
+      });
+    }
+
+    // Banner de instalação PWA
+    let deferredPrompt;
+    const banner = document.getElementById("install-banner");
+
+    window.addEventListener("beforeinstallprompt", e => {
+      e.preventDefault();
+      deferredPrompt = e;
+      if (banner) banner.style.display = "flex";
+    });
+
+    window.addEventListener("appinstalled", () => {
+      if (banner) banner.style.display = "none";
+    });
+
+    function installApp() {
+      if (!deferredPrompt) return;
+      deferredPrompt.prompt();
+      deferredPrompt.userChoice.then(() => {
+        deferredPrompt = null;
+        if (banner) banner.style.display = "none";
+      });
+    }
+  </script>
+
+  <!-- Banner de instalação (aparece automaticamente no Chrome/Android) -->
+  <div id="install-banner" style="display:none">
+    <div style="font-size:22px">🍽</div>
+    <div style="flex:1;line-height:1.4">
+      <strong style="color:#ffd700;display:block;font-size:12px">Instalar no telemóvel</strong>
+      <span style="color:#a07050;font-size:11px">Acesso rápido sem browser</span>
+    </div>
+    <button onclick="installApp()">Instalar</button>
+    <button class="close-btn" onclick="document.getElementById('install-banner').style.display='none'">✕</button>
+  </div>
+</body>
+</html>
