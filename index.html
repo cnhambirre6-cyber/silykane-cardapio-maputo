@@ -192,6 +192,87 @@ function ListaCompras({semana}){
   );
 }
 
+// ─── GUIA DE AJUDA ───────────────────────────────────────────────────────────
+function GuiaAjuda(){
+  const secs=[
+    {
+      emoji:"📱", titulo:"Instalar no telemóvel",
+      itens:[
+        {badge:"Android", badgeClr:"#0288D1", texto:'Abre o link no Chrome → toca nos 3 pontos ⋮ → "Adicionar ao ecrã inicial" → confirma. O ícone aparece no ecrã principal!'},
+        {badge:"iPhone",  badgeClr:"#555",     texto:'Abre no Safari → toca em □↑ → "Adicionar ao ecrã de início" → confirma.'},
+      ]
+    },
+    {
+      emoji:"📅", titulo:"Navegar no cardápio",
+      itens:[
+        {badge:"Dia",    badgeClr:"#2E7D32", texto:"Toca nos botões Seg Ter Qua Qui Sex Sáb Dom para ver o cardápio de cada dia. O dia de hoje tem um ponto laranja."},
+        {badge:"Semana", badgeClr:"#E65100", texto:"Usa as setas ‹ › ao lado da data para ir à semana anterior ou seguinte. O botão 📅 Hoje volta sempre à semana actual."},
+        {badge:"Receita",badgeClr:"#6A1B9A", texto:"Toca em cima do Matabicho ou Jantar para expandir e ver a descrição completa e todos os ingredientes."},
+      ]
+    },
+    {
+      emoji:"✏️", titulo:"Personalizar pratos",
+      itens:[
+        {badge:"Editar",    badgeClr:"#1565C0", texto:"Toca no botão ✏️ EDITAR à direita de qualquer refeição. Podes mudar o nome, descrição, emoji, ingredientes e acompanhamento."},
+        {badge:"Adicionar", badgeClr:"#2E7D32", texto:'Toca em "＋ Adicionar prato personalizado" no fundo da página para incluir um prato extra nesse dia. Dias com pratos personalizados mostram um ponto rosa.'},
+      ]
+    },
+    {
+      emoji:"✨", titulo:"Gerar nova semana com IA",
+      itens:[
+        {badge:"Online",  badgeClr:"#0288D1", texto:'Toca em "Regenerar Semana (IA)" para a inteligência artificial criar receitas novas e variadas respeitando a tradição moçambicana. Precisas de ligação à internet.'},
+        {badge:"Offline", badgeClr:"#888",    texto:"Sem internet? Não há problema — o cardápio padrão está sempre disponível. Uma barra vermelha aparece quando estás sem ligação."},
+      ]
+    },
+    {
+      emoji:"🛒", titulo:"Lista de compras",
+      itens:[
+        {badge:"Ver lista", badgeClr:"#C62828", texto:'Toca no separador "🛒 Compras" no topo para ver todos os ingredientes da semana organizados por categoria: proteínas, verduras, temperos, etc.'},
+      ]
+    },
+  ];
+
+  return(
+    <div style={{padding:"20px 16px 50px",maxWidth:600,margin:"0 auto"}}>
+      {/* Cabeçalho */}
+      <div style={{textAlign:"center",marginBottom:24}}>
+        <div style={{fontSize:36,marginBottom:8}}>❓</div>
+        <h2 style={{fontSize:22,fontWeight:800,color:"#ffd700",margin:0}}>Como usar a app</h2>
+        <p style={{color:"#755028",fontSize:12,margin:"5px 0 0",fontFamily:"sans-serif"}}>Guia rápido · Silyka Vision™</p>
+      </div>
+
+      {secs.map((sec,si)=>(
+        <div key={si} style={{marginBottom:14,borderRadius:18,border:"1px solid rgba(255,140,0,0.15)",background:"rgba(255,100,0,0.035)",overflow:"hidden"}}>
+          {/* Título da secção */}
+          <div style={{padding:"12px 16px 10px",display:"flex",alignItems:"center",gap:10,borderBottom:"1px solid rgba(255,140,0,0.08)"}}>
+            <span style={{fontSize:20}}>{sec.emoji}</span>
+            <span style={{fontSize:14,fontWeight:700,color:"#ffd700",fontFamily:"sans-serif"}}>{sec.titulo}</span>
+          </div>
+          {/* Itens */}
+          <div style={{padding:"10px 16px 12px",display:"flex",flexDirection:"column",gap:10}}>
+            {sec.itens.map((item,ii)=>(
+              <div key={ii} style={{display:"flex",gap:10,alignItems:"flex-start"}}>
+                <span style={{padding:"3px 9px",borderRadius:20,fontSize:10,fontWeight:700,fontFamily:"sans-serif",background:item.badgeClr+"22",color:item.badgeClr,border:`1px solid ${item.badgeClr}44`,flexShrink:0,marginTop:1,whiteSpace:"nowrap"}}>
+                  {item.badge}
+                </span>
+                <p style={{fontSize:13,color:"#c9a070",lineHeight:1.65,margin:0,fontFamily:"sans-serif"}}>{item.texto}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+
+      {/* Rodapé */}
+      <div style={{marginTop:8,padding:"14px 16px",borderRadius:14,background:"rgba(255,215,0,0.07)",border:"1px solid rgba(255,215,0,0.18)",textAlign:"center",fontFamily:"sans-serif"}}>
+        <p style={{fontSize:12,color:"#a07030",margin:0,lineHeight:1.7}}>
+          Desenvolvido com ❤️ por <strong style={{color:"#ffd700"}}>Silyka Vision™</strong><br/>
+          Maputo · Moçambique 🇲🇿
+        </p>
+      </div>
+    </div>
+  );
+}
+
 function App(){
   const currentMonday=getMondayOf(TODAY);
   const[weekOffset,setWeekOffset]=useState(0);
@@ -274,7 +355,7 @@ function App(){
         </button>
         {erro&&<div style={{color:"#ff9966",fontSize:11,marginTop:6,fontFamily:"sans-serif"}}>{erro}</div>}
         <div style={{display:"flex",justifyContent:"center",gap:7,marginTop:13}}>
-          {[["cardapio","📅 Cardápio"],["lista","🛒 Compras"]].map(([id,label])=>(<button key={id} onClick={()=>setAba(id)} style={{padding:"6px 14px",borderRadius:30,border:aba===id?"2px solid #ff8c00":"2px solid rgba(255,140,0,0.18)",background:aba===id?"linear-gradient(135deg,#ff8c00,#e05500)":"rgba(255,130,0,0.055)",color:aba===id?"#fff":"#c9915a",fontSize:11,fontWeight:700,cursor:"pointer",fontFamily:"sans-serif"}}>{label}</button>))}
+          {[["cardapio","📅 Cardápio"],["lista","🛒 Compras"],["ajuda","❓ Ajuda"]].map(([id,label])=>(<button key={id} onClick={()=>setAba(id)} style={{padding:"6px 14px",borderRadius:30,border:aba===id?"2px solid #ff8c00":"2px solid rgba(255,140,0,0.18)",background:aba===id?"linear-gradient(135deg,#ff8c00,#e05500)":"rgba(255,130,0,0.055)",color:aba===id?"#fff":"#c9915a",fontSize:11,fontWeight:700,cursor:"pointer",fontFamily:"sans-serif"}}>{label}</button>))}
         </div>
       </header>
 
@@ -314,6 +395,7 @@ function App(){
         </div>
       </>)}
       {aba==="lista"&&(gerando?<Spinner msg="A actualizar lista…"/>:<ListaCompras semana={semana}/>)}
+      {aba==="ajuda"&&<GuiaAjuda/>}
       {editState&&<EditModal prato={editState.novo?null:diaCardapio?.[editState.refeicao]} refeicao={editState.refeicao} diaNome={`${diaNomePT} ${diaData.getDate()} ${MESES_PT[diaData.getMonth()]}`} onSave={handleSavePrato} onClose={()=>setEditState(null)}/>}
     </div>
   );
